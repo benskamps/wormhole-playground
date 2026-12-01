@@ -102,6 +102,11 @@
     box-shadow:inset 0 1px 0 rgba(236,225,204,.035), 0 1px 0 rgba(0,0,0,.55);
   }
   header .brand{display:flex; align-items:baseline; gap:14px; min-width:0}
+  header .back{
+    font-family:var(--mono); font-size:.72rem; letter-spacing:.04em; color:var(--ink-3);
+    text-decoration:none; white-space:nowrap;
+  }
+  header .back:hover, header .back:focus-visible{color:var(--ink)}
   header h1{
     font-family:var(--serif); font-style:italic; font-weight:400;
     font-variation-settings:'opsz' 72;
@@ -270,6 +275,7 @@
 <div id="app">
   <header>
     <div class="brand">
+      <a class="back" href="index.html">&larr; Overview</a>
       <h1>WORMHOLE&nbsp;PHYSICS PLAYGROUND</h1>
       <span class="sub">Through the Drainhole · per-pixel Ellis null geodesics</span>
     </div>
