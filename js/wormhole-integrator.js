@@ -144,6 +144,22 @@
       }
     })();
 
+    // the throwing game: opened from the ring card, or straight away with ?play
+    var game = null;
+    if (glOk && window.WormholeThrow) {
+      game = window.WormholeThrow.create({ hero: heroCanvas, physics: Physics });
+      var ringCard = document.querySelector('.wh-shot:not(.wh-throw)');
+      if (ringCard) {
+        var bPlay = document.createElement('button');
+        bPlay.type = 'button'; bPlay.className = 'wh-btn wh-hot';
+        bPlay.textContent = 'Throw a doughnut through it';
+        bPlay.addEventListener('click', game.start);
+        ringCard.appendChild(bPlay);
+      }
+      ['hdr-dough', 'hdr-traverse', 'hdr-tour'].forEach(function (id) { wireHeaderButton(id, game.stop); });
+      if (/(^|[?&])play(=|&|$)/.test(location.search)) game.start();
+    }
+
     function wireHeaderButton(id, fn) {
       var b = document.getElementById(id);
       if (b && typeof fn === 'function') b.addEventListener('click', fn);
@@ -284,7 +300,8 @@
       });
 
       // --- render the hero ---
-      if (glOk) GL.render(ui.state);
+      if (game) game.update(dt);
+      if (glOk) GL.render(game && game.active ? game.view() : ui.state);
 
       // --- render the inspector rail panels ---
       panels.renderCrossSection(ui.state, overlay);
@@ -368,7 +385,7 @@
     if (/(^|[?&])debug(=|&|$)/.test(location.search)) {
       window.__wormhole = {
         get state() { return ui.state; },
-        solver: solver, selfTest: selfTestReport,
+        solver: solver, selfTest: selfTestReport, game: game,
         stop: stopLoop, start: startLoop,
         relaunch: function () {
           solver.launch({ l0: ui.state.waveLaunch.l0, k: ui.state.waveLaunch.k, m: ui.state.m });

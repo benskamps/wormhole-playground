@@ -223,13 +223,8 @@
         active: false, l: 8.0, p: 0.0, tau: 0.0,
         vFrac: 0.02, radialStrain: 1.0, lateralStrain: 1.0
       },
-      // Default crossing speed is gentle (0.02c) so the glazed torus stays
-      // RECOGNIZABLE — at the spec's K calibration (1m@0.01c ⇒ strain≈2) this
-      // gives a visible radial-stretch/lateral-squeeze without spaghettifying
-      // the mascot into an invisible sliver. Drag the speed slider up to watch
-      // the honest tidal collapse: by ~0.1c the doughnut shreds and the HUD
-      // says so. The physics is untouched; only the default is chosen to keep
-      // the signature shareable moment watchable.
+      // Default crossing speed is gentle (0.02c). The drawn stretch is clamped in the
+      // renderer; the HUD numbers are not.
       doughnutSpeed: 0.02,   // vFrac used when a doughnut is sent
       time: 0
     };
@@ -635,7 +630,7 @@
       if (lastSurvival.dough && lastSurvival.human) {
         var d = lastSurvival.dough, h = lastSurvival.human;
         if (d.verdict === 'lethal') {
-          lines.push('<span class="wh-lethal">⚠ DOUGHNUT SPAGHETTIFIED — ' + fmt(d.accel_g, 0) + ' g</span>');
+          lines.push('<span class="wh-lethal">⚠ DOUGHNUT PULLED APART SIDEWAYS — ' + fmt(d.accel_g, 0) + ' g</span>');
         } else {
           lines.push('<span class="wh-dough">🍩 doughnut: <span class="' + verdictClass(d.verdict) + '">' +
             d.verdict + '</span> (' + fmt(d.accel_g, 1) + ' g)</span>');

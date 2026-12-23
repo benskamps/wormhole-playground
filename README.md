@@ -31,7 +31,11 @@ to actually build.
 3. Play the ring: click the rim and see how many turns around the throat that ray makes
    before it escapes. **Zoom in 5×** narrows the real lens, not a picture of it. Each extra
    turn needs an aim about 535 times finer (e^2π), so two turns takes some hunting.
-4. For the deeper numerical experiments, run the Python scripts (see [Scripts](#scripts)).
+4. **Throw a doughnut through it** (or open `playground.html?play`): pull back, put the ring
+   on the coffee cup in the other universe, let go. A thrown object follows the same curve as
+   light here, so every copy of the cup you can see is a real shot, and the thin ones in the
+   rim go around the throat first.
+5. For the deeper numerical experiments, run the Python scripts (see [Scripts](#scripts)).
 
 ## What it models
 
@@ -40,7 +44,7 @@ to actually build.
 | Traversable geometry | Φ=0 Ellis drainhole metric `ds² = −dt² + dl² + (l²+r0²)dΩ²` with an open throat |
 | Gravitational lensing | **Per-pixel geodesic raytracer** — every pixel RK4-integrates a real null geodesic in a WebGL2 shader, so the Einstein ring, ghost-image winding, and the window into a second universe *emerge* from the integration; nothing is painted on |
 | The two universes | Procedurally distinct skies (cool/blue side A, amber/alien side B) sampled in-shader at ray exit — zero texture fetches |
-| Particle traversal | Doughnut mascot crossing the throat on a real timelike geodesic, gravitationally lensed and **tidally deformed** (radial stretch / lateral squeeze) by the Ellis tidal tensor — small throat ⇒ spaghettification, with an honest survival verdict for the doughnut (ξ=0.1 m) and a human (ξ=2 m) |
+| Particle traversal | Doughnut mascot crossing the throat on a real timelike geodesic, gravitationally lensed and **tidally deformed** (no pull along its path, stretched sideways) by the Ellis tidal tensor — small throat ⇒ pulled apart, with an honest survival verdict for the doughnut (ξ=0.1 m) and a human (ξ=2 m) |
 | Camera traversal | **Traverse flythrough** — fly the static-metric camera through the throat; drag to look back mid-flight |
 | Ray inspector | Click any pixel to re-integrate that ray on the CPU and read its impact parameter, deflection, winding count, and destination universe |
 | Wave mechanics | Curved-space wave equation with the **corrected** potential `V = ℓ(ℓ+1)/r² + r0²/r⁴`; the m-mode shell renders both as a glowing volume in the raytraced scene and as a 1D plot |
@@ -61,10 +65,10 @@ parameter, deflection, and winding count: awe on the left, the equation on the r
 
 The house mascot does the science. Press **Send Doughnut 🍩** and a glazed torus
 falls through the throat on a real timelike geodesic — lensed as it rounds the
-Einstein ring and tidally deformed (stretched along its path, squeezed across it) by
-the exact Ellis tidal tensor. The HUD reports, honestly, whether the doughnut *and*
+Einstein ring and tidally deformed (stretched sideways, not along its path) by
+the Ellis tidal tensor, with the drawn stretch capped so it stays a doughnut. The HUD reports, honestly, whether the doughnut *and*
 a human survive the tides at the current throat radius; shrink the throat and watch
-"SPAGHETTIFIED" appear. **Traverse** flies the camera all the way through;
+"PULLED APART SIDEWAYS" appear. **Traverse** flies the camera all the way through;
 the m-mode wave packet renders as a luminous shell that sails through for m=0 and
 piles up against the centrifugal barrier for m=5; cutting exotic matter pinches the
 ring visibly shut; and the live exotic-matter ledger scrolls you past the Casimir
