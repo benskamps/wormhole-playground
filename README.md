@@ -28,7 +28,10 @@ to actually build.
    Use the header buttons to **Send Doughnut 🍩** (watch the mascot cross the
    throat), **Traverse** (fly through), or take the **Tour**. A startup self-test
    chip reports whether the physics passes its assertions.
-3. For the deeper numerical experiments, run the Python scripts (see [Scripts](#scripts)).
+3. Play the ring: click the rim and see how many turns around the throat that ray makes
+   before it escapes. **Zoom in 5×** narrows the real lens, not a picture of it. Each extra
+   turn needs an aim about 535 times finer (e^2π), so two turns takes some hunting.
+4. For the deeper numerical experiments, run the Python scripts (see [Scripts](#scripts)).
 
 ## What it models
 

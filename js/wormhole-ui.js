@@ -164,6 +164,16 @@
       '.wh-tour .wh-tour-btns button:hover{border-color:#4a3b28;color:#ece1cc}' +
       '.wh-tour .wh-tour-btns button.wh-primary{background:#e8833a;border-color:#e8833a;color:#1c1510;font-weight:600}' +
       '.wh-tour .wh-tour-btns button.wh-primary:hover{background:#f09048;border-color:#f09048}' +
+      /* ring shot card + crosshair */
+      '.wh-shot{position:absolute;left:14px;top:14px;z-index:30;width:min(264px,calc(100% - 28px));' +
+        'font-family:' + SERIF + ';font-size:.84rem;line-height:1.45;color:#ece1cc;background:rgba(17,13,10,.8);' +
+        'border:1px solid #3a2f26;border-radius:7px;padding:10px 13px;backdrop-filter:blur(4px)}' +
+      '@media(max-width:720px){.wh-shot{top:58px}}' +   // clear the drawer buttons
+      '.wh-shot .wh-shot-n{font-family:' + MONO + ';font-size:.72rem;color:#b8a98c;margin-bottom:4px}' +
+      '.wh-shot .wh-shot-n b{color:#f09048;font-weight:600}' +
+      '.wh-shot .wh-mini{margin-top:8px}' +
+      '.wh-cross{position:absolute;width:18px;height:18px;margin:-9px 0 0 -9px;border:1px solid #ece1cc;' +
+        'border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.6);z-index:29;pointer-events:none;display:none}' +
       '.wh-mini{display:flex;gap:8px;align-items:stretch}' +
       '.wh-mini .wh-btn{margin-top:0}';
     var s = el('style');
@@ -184,6 +194,7 @@
     var heroCanvas = opts.heroCanvas || null;
 
     // ----------------------------------------------------- the state object --
+    var BASE_FOV = 1.2;
     // SINGLE SOURCE OF TRUTH. The integrator reads this every frame.
     var state = {
       // raytracer params
@@ -202,7 +213,7 @@
       camL: 8.0,
       yaw: 0.0,
       pitch: 0.0,
-      fov: 1.2,
+      fov: BASE_FOV,
       // staged wave launch params
       waveLaunch: { l0: 8.0, k: 4.0, width: 1.5 },
       // camera flythrough
@@ -429,15 +440,15 @@
     scaleDefs.forEach(function (d) {
       var b = el('button', null, d.label);
       b.type = 'button';
-      if (d.v === state.scale_m) b.classList.add('wh-on');
-      b.addEventListener('click', function () {
-        state.scale_m = d.v;
-        scaleBtns.forEach(function (x) { x.classList.remove('wh-on'); });
-        b.classList.add('wh-on');
-      });
+      b.addEventListener('click', function () { setScale(d.v); });
       scaleSeg.appendChild(b);
       scaleBtns.push(b);
     });
+    function setScale(v) {
+      state.scale_m = v;
+      scaleBtns.forEach(function (x, i) { x.classList.toggle('wh-on', scaleDefs[i].v === v); });
+    }
+    setScale(state.scale_m);
     gScale.appendChild(scaleSeg);
     note(gScale, 'Sets r0 in meters for the exotic-matter ledger and tidal/survival numbers. 1 m ≈ 1.1 M_Jup &amp; ~46 orders; 1 nm ≈ 5×10⁴³ kg/m³ &amp; ~64 orders.');
 
@@ -465,6 +476,13 @@
     //  POINTER (drag-look, wheel-dolly, click-inspect)                      //
     // ===================================================================== //
     var pointerAttached = false;
+    // drag-look, slowed by the zoom so the view tracks the finger at any lens
+    function look(dx, dy) {
+      var s = 0.005 * state.fov / BASE_FOV;
+      state.yaw += dx * s;
+      state.pitch = clamp(state.pitch - dy * s, -1.45, 1.45);
+      cross.style.display = 'none';
+    }
     function attachPointer(canvas) {
       canvas = canvas || heroCanvas;
       if (!canvas || pointerAttached) return;
@@ -483,8 +501,7 @@
         var dx = e.clientX - lastX, dy = e.clientY - lastY;
         lastX = e.clientX; lastY = e.clientY;
         if (Math.abs(e.clientX - startX) + Math.abs(e.clientY - startY) > DRAG_THRESHOLD) moved = true;
-        state.yaw += dx * 0.005;
-        state.pitch = clamp(state.pitch - dy * 0.005, -1.45, 1.45);
+        look(dx, dy);
       }
       function detachDrag() {
         window.removeEventListener('mousemove', onMove);
@@ -522,6 +539,11 @@
       });
       canvas.addEventListener('wheel', function (e) {
         e.preventDefault();
+        cross.style.display = 'none';
+        if (state.fov < BASE_FOV) {               // zoomed in: the wheel works the lens
+          setFov(state.fov * (e.deltaY > 0 ? 1.25 : 0.8));
+          return;
+        }
         // dolly along the l-axis; wheel-down (deltaY>0) pulls back toward +l
         state.camL = clamp(state.camL + Math.sign(e.deltaY) * 0.4, -20, 20);
       }, { passive: false });
@@ -536,8 +558,7 @@
         if (e.touches.length === 1 && tLast) {
           var dx = e.touches[0].clientX - tLast.x, dy = e.touches[0].clientY - tLast.y;
           tLast.x = e.touches[0].clientX; tLast.y = e.touches[0].clientY; tLast.moved = true;
-          state.yaw += dx * 0.005;
-          state.pitch = clamp(state.pitch - dy * 0.005, -1.45, 1.45);
+          look(dx, dy);
         }
       }, { passive: true });
       canvas.addEventListener('touchend', function () { tLast = null; });
@@ -547,6 +568,7 @@
     //  TRAVERSE                                                             //
     // ===================================================================== //
     function startTraverse() {
+      setFov(BASE_FOV);
       state.traverse.active = true;
       state.traverse.t = 0;
       flightLabel.style.display = 'block';
@@ -562,6 +584,7 @@
     function sendDoughnut() {
       if (DOUGHNUT_COMING_SOON) return;   // gated — see DOUGHNUT_COMING_SOON above
       var v = Math.abs(state.doughnutSpeed);
+      setFov(BASE_FOV);
       state.doughnut.active = true;
       state.doughnut.l = 8 * state.r0;
       state.doughnut.p = -v;        // infalling (moving toward -l)
@@ -728,18 +751,19 @@
         }
         pushDoughnutToGL();
 
-        // survival HUD: xi=0.1 doughnut, xi=2 human
-        var r0_m = state.r0 * state.scale_m;
-        if (P && typeof P.doughnutSurvival === 'function') {
-          lastSurvival.dough = P.doughnutSurvival(r0_m, d.vFrac, 0.1);
-          lastSurvival.human = P.doughnutSurvival(r0_m, d.vFrac, 2.0);
-        }
-
         // deactivate once it has exited into Universe B
         if (d.l < -8 * state.r0) {
           d.active = false;
           pushDoughnutToGL(); // push active=false so GL stops drawing the torus
         }
+      }
+
+      // survival HUD: xi=0.1 doughnut, xi=2 human. Kept live after the crossing so
+      // the readout follows the scale and throat controls it tells people to try.
+      if ((state.doughnut.active || lastSurvival.dough) && P && typeof P.doughnutSurvival === 'function') {
+        var r0_m = state.r0 * state.scale_m;
+        lastSurvival.dough = P.doughnutSurvival(r0_m, state.doughnut.vFrac, 0.1);
+        lastSurvival.human = P.doughnutSurvival(r0_m, state.doughnut.vFrac, 2.0);
       }
 
       // --- stability toy ---
@@ -832,6 +856,78 @@
     }
 
     // ===================================================================== //
+    //  RING SHOT: how far around the throat can you send one ray of light?   //
+    // ===================================================================== //
+    // The score is traceRay's own swept angle. Every extra turn needs an aim
+    // about e^(2*pi) = 535 times finer, so the zoom is a real narrower lens on
+    // the same raytracer, not a magnified picture.
+    var MAX_ZOOM = 625;
+    var MIN_SHOT_L = 3;      // in r0: nearer in, sitting on the photon orbit is free turns
+    var BEST_KEY = 'wormhole-best-turns';
+    var best = 0;
+    try { best = parseFloat(localStorage.getItem(BEST_KEY)) || 0; } catch (e) { /* storage blocked */ }
+    var lastShot = null;
+
+    var cross = el('div', 'wh-cross');
+    var shotBox = el('div', 'wh-shot');
+    var shotNum = el('div', 'wh-shot-n');
+    var shotMsg = el('div');
+    shotMsg.setAttribute('aria-live', 'polite');
+    var shotBtns = el('div', 'wh-mini');
+    shotBox.appendChild(shotNum); shotBox.appendChild(shotMsg); shotBox.appendChild(shotBtns);
+    var bZoom = button(shotBtns, 'Zoom in 5×', true, function () {
+      if (!lastShot) return;
+      var d = lastShot.d;                       // put that ray at screen centre
+      state.pitch = Math.asin(clamp(d[1], -1, 1));
+      state.yaw = Math.atan2(d[0], -d[2]);
+      setFov(state.fov / 5);
+      cross.style.left = '50%'; cross.style.top = '50%'; cross.style.display = 'block';
+    });
+    var bWide = button(shotBtns, 'Zoom out', false, function () {
+      setFov(BASE_FOV);
+      state.yaw = 0; state.pitch = 0;
+      cross.style.display = 'none';
+    });
+    overlayHost.appendChild(cross);
+    overlayHost.appendChild(shotBox);
+    shotMsg.textContent = 'Click the rim of the bright ring. Can you make light go all the way around the throat before it escapes?';
+
+    function zoomNow() { return BASE_FOV / state.fov; }
+    function setFov(f) {
+      state.fov = clamp(f, BASE_FOV / MAX_ZOOM, BASE_FOV);
+      if (state.fov > BASE_FOV * 0.999) state.fov = BASE_FOV;
+      paintShot();
+    }
+    function paintShot() {
+      var z = zoomNow();
+      shotNum.innerHTML = (lastShot ? 'this shot <b>' + lastShot.turns.toFixed(2) + '</b> turns · ' : '') +
+        'best <b>' + best.toFixed(2) + '</b>' + (z > 1.01 ? ' · zoom ' + (z < 10 ? z.toFixed(1) : Math.round(z)) + '×' : '');
+      bZoom.style.display = (lastShot && z < MAX_ZOOM * 0.99) ? '' : 'none';
+      bWide.style.display = z > 1.01 ? '' : 'none';
+    }
+    function recordShot(result, shot) {
+      lastShot = { turns: result.turns, d: shot.d };
+      cross.style.left = shot.px + 'px'; cross.style.top = shot.py + 'px'; cross.style.display = 'block';
+      if (Math.abs(state.camL) < MIN_SHOT_L * state.r0) {
+        shotMsg.textContent = 'Too close to the throat to count. Scroll back out and shoot from a distance.';
+        paintShot();
+        return;
+      }
+      var t = result.turns, isBest = t > best + 0.005;
+      if (isBest) {
+        best = t;
+        try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) { /* storage blocked */ }
+      }
+      var fate = Math.abs(result.b) < state.r0
+        ? 'It fell through to the other universe. Aim a hair farther out.'
+        : 'It swung past and came back out. Aim a hair closer in.';
+      var praise = t >= 2 ? 'Twice around! ' : (t >= 1 ? 'All the way around. ' : '');
+      shotMsg.textContent = (isBest ? 'New best. ' : '') + praise + fate;
+      paintShot();
+    }
+    paintShot();
+
+    // ===================================================================== //
     //  SELF-TEST CHIP                                                       //
     // ===================================================================== //
     var selfTestSet = false;
@@ -861,6 +957,7 @@
       // hide hero canvas, show panels-only experience
       if (heroCanvas) heroCanvas.style.display = 'none';
       flightLabel.style.display = 'none';
+      shotBox.style.display = 'none'; cross.style.display = 'none';
       var reasonText = ({
         'no-webgl2': 'WebGL2 is not available in this browser.',
         'shader-compile': 'The raytracer shader failed to compile on this GPU.',
@@ -885,6 +982,7 @@
     function hideFallback() {
       if (fallbackBox) fallbackBox.style.display = 'none';
       if (heroCanvas) heroCanvas.style.display = '';
+      shotBox.style.display = '';
     }
 
     // ===================================================================== //
@@ -894,13 +992,21 @@
       active: false, idx: -1, holdT: 0, autoHold: 0,
       box: null, titleEl: null, capEl: null, stampEl: null
     };
+    // Outside, facing the throat. TRAVERSE leaves the camera in Universe B with
+    // its back to the wormhole, so every stop after it has to come back.
+    function faceThroat(st) {
+      st.traverse.active = false;
+      flightLabel.style.display = 'none';
+      setFov(BASE_FOV);
+      st.camL = 8 * st.r0; st.yaw = 0; st.pitch = 0;
+    }
     var TOUR_STOPS = [
       {
         title: 'THE WINDOW',
         caption: 'A black hole eats light. A wormhole is a window. Every pixel here is an ' +
           'RK4-integrated null geodesic of ds² = −dt² + dl² + (l²+r0²)dΩ².',
         stamp: '',
-        setup: function (st) { st.camL = 8 * st.r0; st.yaw = 0; st.pitch = 0; st.waveVis = 0; },
+        setup: function (st) { faceThroat(st); st.waveVis = 0; },
         autoHold: 0
       },
       {
@@ -917,6 +1023,7 @@
           'Pure geometry — the angular-momentum barrier of the corrected potential.',
         stamp: '✅ Angular-momentum filtering: robust. Pure geometry.',
         setup: function (st) {
+          faceThroat(st);
           st.waveVis = 0.55; st.m = 0; sM.set(0); syncVisSliders();
           emit({ type: 'launchWave' });
           // schedule an m=5 follow-up via the tour hold
@@ -930,6 +1037,7 @@
           'Einstein ring visibly pinches shut. (Pedagogical toy — the static throat is truly unstable.)',
         stamp: '⚠️ Stability: conditional. Remove the exotic matter → collapse.',
         setup: function (st) {
+          faceThroat(st);
           // Done with the wave demo — lower the shell so it doesn't flood the
           // collapse scene. (The FILTER stop raised it to 0.55.)
           st.waveVis = 0; syncVisSliders();
@@ -943,7 +1051,7 @@
         caption: 'The ledger computes the exotic-matter requirement live: ≈1.1 Jupiter masses of ' +
           'negative energy per meter of throat. Shrinking r0 makes it WORSE (ρ ∝ 1/r0²) — no slider closes the gap.',
         stamp: '❌ Exotic-matter budget: tens of orders short. ❌ Formation from flat space: impossible classically.',
-        setup: function (st) { st.waveVis = 0; syncVisSliders(); emit({ type: 'resetThroat' }); st.scale_m = 1; },
+        setup: function (st) { st.waveVis = 0; syncVisSliders(); emit({ type: 'resetThroat' }); setScale(1); },
         autoHold: 0
       }
     ];
@@ -969,6 +1077,7 @@
     }
     function tourStart() {
       ensureTourBox();
+      shotBox.style.display = 'none'; cross.style.display = 'none';
       tour.active = true; tour.idx = -1;
       tour.box.style.display = 'block';
       tourNext();
@@ -989,6 +1098,7 @@
     }
     function tourEnd() {
       tour.active = false;
+      shotBox.style.display = '';
       if (tour.box) tour.box.style.display = 'none';
       // Restore visualization sliders to a sane resting state so a raised wave
       // shell (from the FILTER stop) doesn't persist as a green flood after the
@@ -1115,6 +1225,7 @@
       pollActions: pollActions,
       attachPointer: attachPointer,
       setInspector: setInspector,
+      recordShot: recordShot,
       showFallback: showFallback,
       hideFallback: hideFallback,
       setSelfTest: setSelfTest,

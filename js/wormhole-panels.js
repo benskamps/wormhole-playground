@@ -639,7 +639,7 @@
 
       // ---- |psi|^2 polyline (normalized to its own running max) ----
       if (n > 0) {
-        var maxAmp = 1e-9;
+        var maxAmp = 1;   // launch peak: autoscaling blew the leftover 0.1 % up to a full-height packet
         for (var a = 0; a < n; a++) if (amp[a] > maxAmp) maxAmp = amp[a];
         var ampBandH = plotH * 0.78;
         ctx.strokeStyle = COL.wave;

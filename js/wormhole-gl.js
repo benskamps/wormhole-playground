@@ -471,7 +471,7 @@
     '    float wvRaw = waveAt(l);',
     '    float wv = wvRaw * wvRaw;                 // sharpen: tail^2 ~ 0, peak preserved',
     '    wv = max(wv - 0.004, 0.0);                // clip numerical/tail floor',
-    '    emission += uWaveVis * wv * dlam * vec3(0.10, 0.85, 0.35) * 0.85;',
+    '    emission += uWaveVis * wv * dlam * vec3(0.10, 0.85, 0.35) * 0.12;',
     '',
     '    // photon pile-up glow: near-critical rays linger at small |l| winding the throat.',
     '    // dφ/dλ = b/r²; weight by proximity to the throat. The Einstein-ring halo is the',
@@ -590,6 +590,10 @@
     '  // faint outer haze for rays that skim the throat and turn back (visual aid)',
     '  float skim = (which == 0 && escaped) ? exp(-(lMin * lMin) / (r0 * r0 * 0.9)) : 0.0;',
     '  ringColor += vec3(0.55, 0.22, 0.07) * skim * 0.22;',
+    '',
+    '  // The halo is a drawn cue for where rays pile up, not light in the solution. Fade it as',
+    '  // the lens narrows, so a zoom shows the nested skies packed into the rim.',
+    '  ringColor *= pow(clamp(uFov / 1.2, 0.0, 1.0), 0.6);',
     '',
     '  // composite emission (volumetric) over background',
     '  vec3 color = bg + emission + ringColor;',
@@ -1020,7 +1024,7 @@
       // b = rCam * sin(theta), p0 = cos(theta)*|d| with |d|=1 -> theta = atan2(e2len, p0)
       theta = Math.atan2(e2len, p0);
     }
-    return { theta: theta, b: b };
+    return { theta: theta, b: b, d: d };   // d: world direction, so a zoom can re-aim at it
   }
 
   // --------------------------------------------------- export (single global)

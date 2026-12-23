@@ -228,9 +228,10 @@
             // shader used; WormholePhysics.traceRay reproduces the pixel.
             var ray = GL.pixelToRay(a.px, a.py, ui.state);
             var result = Physics.traceRay(ui.state.camL, ray.theta, ui.state.r0, {
-              steps: 2000, recordPath: true
+              steps: 8000, recordPath: true, h: 0.1
             });
             ui.setInspector(result);
+            ui.recordShot(result, { px: a.px, py: a.py, d: ray.d });
             overlay = result;
             break;
           }

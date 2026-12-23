@@ -93,12 +93,15 @@
   //           measured in the ray's orbital plane.
   //   b     : r(l0) * sin(theta)   (conserved)
   //   p0    : cos(theta)
-  //   opts  : { steps:600, lMax:max(40*r0,25), recordPath:true }
+  //   opts  : { steps:600, lMax:max(40*r0,25), recordPath:true, h:H_STEP }
+  //   h     : step coefficient. Near-critical rays (b within ~1e-5 of r0) need a
+  //           finer one: the default 0.35 shifts the critical b by a few 1e-6.
   function traceRay(l0, theta, r0, opts) {
     opts = opts || {};
     var steps = (opts.steps != null) ? opts.steps : 600;
     var lMax = (opts.lMax != null) ? opts.lMax : Math.max(40 * r0, 25);
     var recordPath = (opts.recordPath != null) ? opts.recordPath : true;
+    var hStep = (opts.h != null) ? opts.h : H_STEP;
 
     var rCam = rFromL(l0, r0);
     var b = rCam * Math.sin(theta);
@@ -122,10 +125,10 @@
       // Adaptive step: concentrate resolution at the throat. Floor scaled by
       // r0 when the throat is tight (prevents ring banding during collapse).
       var rNow = rFromL(l, r0);
-      var dlam = H_STEP * rNow;
+      var dlam = hStep * rNow;
       if (r0 < 0.3) {
         // keep at least r0-scaled granularity so tight throats don't band
-        var floor = H_STEP * r0;
+        var floor = hStep * r0;
         if (dlam < floor) dlam = floor;
       }
 
@@ -189,6 +192,7 @@
       universe: universe,
       deflection: deflection,
       winding: winding,
+      turns: Math.abs(phi) / TWO_PI,   // total angle swept around the throat, in turns
       path: path
     };
   }
@@ -228,6 +232,8 @@
     // it caps near its tiny tunneling fraction. Reset on every launch().
     var peakT = 0;        // max opposite-side fraction seen since launch
     var stepCount = 0;    // step() calls since launch (settling gate)
+    var pending = null;   // launched packet whose first time level is not set yet
+    var launchTotal = 0;  // on-grid sum |psi|^2 at launch: the denominator for T
 
     // CORRECTED Regge-Wheeler potential for the Ellis throat:
     //   V(l) = m(m+1)/(l²+r0²) + r0²/(l²+r0²)²
@@ -273,7 +279,26 @@
       launchSide = (l0 >= 0) ? 1 : -1;
       peakT = 0;
       stepCount = 0;
+      pending = { l0: l0, w2: w2, k: k };
       refreshAmplitude();
+      launchTotal = 0;
+      for (j = 0; j < n; j++) launchTotal += amplitude[j];
+    }
+
+    // The wave equation is second order, so a launch needs two time levels. Using
+    // psiOld = psi means zero initial velocity, and d'Alembert then splits the
+    // packet in half: one half goes to the throat, the other straight into the
+    // wall behind it. A packet moving toward the throat is psi(l,t) = psi0(l + side*t),
+    // so its previous level is psi0(l - side*dt).
+    function setInboundHistory(dt) {
+      var j, l, env;
+      for (j = 0; j < n; j++) {
+        l = lGrid[j] - launchSide * dt;
+        env = Math.exp(-((l - pending.l0) * (l - pending.l0)) / pending.w2);
+        psiOld[j * 2] = env * Math.cos(pending.k * l);
+        psiOld[j * 2 + 1] = env * Math.sin(pending.k * l);
+      }
+      pending = null;
     }
 
     function refreshAmplitude() {
@@ -297,6 +322,7 @@
       var s, j;
       var dt2 = dt * dt;
       var edge = 30;
+      if (pending) setInboundHistory(dt);
 
       for (s = 0; s < substeps; s++) {
         var nextRe, nextIm, lapRe, lapIm;
@@ -325,7 +351,16 @@
           newPsi[(n - 1 - d) * 2 + 1] *= damp;
         }
 
-        // Roll the time levels.
+        // Roll the time levels. The ramp has to damp BOTH levels: damping only the
+        // new one reads as a velocity kick, and the edge then reflects ~80 % of
+        // the packet instead of absorbing it.
+        for (d = 0; d < edge; d++) {
+          damp = 0.95 + 0.05 * (d / edge);
+          psi[d * 2] *= damp;
+          psi[d * 2 + 1] *= damp;
+          psi[(n - 1 - d) * 2] *= damp;
+          psi[(n - 1 - d) * 2 + 1] *= damp;
+        }
         psiOld.set(psi);
         psi.set(newPsi);
       }
@@ -355,8 +390,10 @@
       var oppositeE, sameE;
       if (launchSide >= 0) { oppositeE = leftE; sameE = rightE; }
       else { oppositeE = rightE; sameE = leftE; }
-      if (total < 1e-12) return { T: 0, R: 0, total: 0 };
-      return { T: oppositeE / total, R: sameE / total, total: total };
+      // Fractions of what was LAUNCHED. Dividing by what is still on the grid made
+      // T + R = 1 by construction, so it could never show energy going missing.
+      if (launchTotal < 1e-12) return { T: 0, R: 0, total: 0 };
+      return { T: oppositeE / launchTotal, R: sameE / launchTotal, total: total };
     }
 
     // Potential cache keyed by r0 and the solver's current m. m is set by
@@ -736,6 +773,22 @@
         expected: 'peakT ≤ 0.10',
         actual: 'peakT=' + tr.T.toFixed(3) + ' (m=5 piles up & reflects)',
         pass: tr.T <= 0.10
+      });
+    })();
+
+    // 4c. PHOTON ORBIT: the throat orbit is unstable at one e-fold per radian, so
+    //     aiming 10x closer to b = r0 buys exactly ln(10)/2pi = 0.3665 more turns.
+    (function () {
+      var rCam = rFromL(8, 1);
+      function turnsAt(d) {
+        return traceRay(8, PI - Math.asin((1 + d) / rCam), 1, { steps: 8000, h: 0.1, recordPath: false }).turns;
+      }
+      var gain = turnsAt(1e-4) - turnsAt(1e-3), want = Math.LN10 / TWO_PI;
+      results.push({
+        name: 'photon orbit: 10x closer aim adds ln(10)/2pi turns (1 %)',
+        expected: want.toFixed(4) + ' turns',
+        actual: gain.toFixed(4) + ' turns',
+        pass: Math.abs(gain - want) <= 0.01 * want
       });
     })();
 
