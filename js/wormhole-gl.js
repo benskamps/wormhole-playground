@@ -83,8 +83,20 @@
     'uniform float uDoughActive;  // 0/1',
     'uniform float uDoughL;       // current l of doughnut center',
     'uniform float uDoughVFrac;',
-    'uniform float uDoughRadial;  // tidal stretch  (>=1)',
-    'uniform float uDoughLateral; // tidal squeeze  (<=1)',
+    'uniform float uDoughRadial;  // tidal stretch along the motion (exactly 1 when the redshift is 0)',
+    'uniform float uDoughLateral; // tidal stretch across the motion (>=1)',
+    '// ---- throwing game (wormhole-throw.js): camera, sky turn, doughnut, cup ----',
+    'uniform float uGame;        // 0/1',
+    'uniform mat3  uGameCam;     // columns: right, up, forward',
+    'uniform mat3  uGameSky;     // camera-axis frame -> sky frame',
+    'uniform float uThrowL;',
+    'uniform vec3  uThrowN;      // direction on the sphere',
+    'uniform mat3  uThrowM;      // doughnut axes (columns)',
+    'uniform float uThrowS;      // doughnut scale',
+    'uniform float uCupL;',
+    'uniform vec3  uCupN;',
+    'uniform mat3  uCupM;        // cup axes; z = mouth, toward the throat',
+    'uniform float uRipple;      // 1 just after a dunk, fades to 0',
     '',
     'const float PI = 3.14159265358979;',
     '',
@@ -296,24 +308,15 @@
     '  // ring through both sides of the tube and the hole stays open in the',
     '  // centre. (Until 2026-10 the axis sat along y, which made the union of',
     '  // slices a closed shell that read as a pink ball, not a doughnut.)',
-    '  // Tidal deform (Morris-Thorne, VISIBLE): stretch along motion (z),',
-    '  // squeeze transverse (x) — both live in the slice plane so they show.',
-    '  p.z /= uDoughRadial;        // radial stretch along the direction of motion',
-    '  p.x *= uDoughLateral;       // lateral squeeze perpendicular to motion',
+    '  // Tidal deform (visible): with no redshift there is no tide along the motion,',
+    '  // and the sideways tide of a moving body pulls it apart, so it widens (x).',
+    '  p.z /= uDoughRadial;',
+    '  p.x /= uDoughLateral;',
     '  vec2 q = vec2(length(p.xy) - DOUGH_R, p.z);',
     '  float d = length(q) - DOUGH_r;',
-    '  // --- Lipschitz correction (THIS is the old full-screen-blob fix) ---',
-    '  // The anisotropic deform above measures distance in DEFORMED space. For a',
-    '  // safe sphere-trace in REAL space the step must never exceed the true',
-    '  // distance, so divide by the largest stretch of the inverse map. Stretching',
-    '  // z by uDoughRadial and squeezing x by uDoughLateral both make deformed',
-    '  // distance OVER-estimate real distance by up to max(radial, 1/lateral);',
-    '  // without this, the tracer takes giant steps, tunnels through the thin tube,',
-    '  // misses the hit test, and doughNormal central-differences explode into a',
-    '  // pixelated blob. (Uniforms are also clamped JS-side to keep the deform',
-    '  // recognizable; this guard makes the SDF robust even if they were not.)',
-    '  float lip = max(max(uDoughRadial, 1.0 / max(uDoughLateral, 1e-3)), 1.0);',
-    '  return d / lip;',
+    '  // Dividing by a stretch >= 1 only shrinks the measured distance, so a',
+    '  // sphere-trace step never overshoots the thin tube.',
+    '  return d;',
     '}',
     '// glazed-doughnut shading, in a 3D frame rebuilt from the pixel\'s slice:',
     '// the disk lies in x-y (screen plane), its axis along z (= l). pl = point,',
@@ -321,7 +324,7 @@
     '// faces the camera, so the frosted top is the face you see.',
     '// rimCol is the warm photon-ring light wrapping the silhouette.',
     'vec3 doughShade(vec3 pl, vec3 n, vec3 rd, vec3 lightDir, vec3 rimCol, float face){',
-    '  pl = vec3(pl.xy * uDoughLateral, pl.z / uDoughRadial);   // undo the tidal deform: shade the undeformed doughnut',
+    '  pl = vec3(pl.xy / uDoughLateral, pl.z / uDoughRadial);   // undo the tidal deform: shade the undeformed doughnut',
     '  float rad = length(pl.xy);',
     '  float ty = pl.z * face;                            // height across the tube, + toward camera',
     '  float ang = atan(pl.y, pl.x);',
@@ -377,6 +380,53 @@
     '    sdTorus(p + e.yyx) - sdTorus(p - e.yyx)));',
     '}',
     '',
+    '// ============================ throwing game ============================',
+    '// Offset of the ray point (l, n) from an object at (lo, no), in 3D axes where',
+    '// no is the +l direction. Good when the object is small compared with r.',
+    'vec3 offsetFrom(float l, float r, vec3 n, float lo, vec3 no){',
+    '  float c = dot(n, no);',
+    '  if (c < 0.0) return vec3(1e3);                  // other side of the throat',
+    '  return r * (n - c * no) + (l - lo) * no;',
+    '}',
+    'float sdThrown(vec3 q){ return sdTorus((q * uThrowM) / uThrowS) * uThrowS; }',
+    'const float CUP_S = 1.35;    // cup size; CUP_HIT in wormhole-throw.js goes with it',
+    'float sdCyl(vec3 p, float rad, float z0, float z1){',
+    '  vec2 d = vec2(length(p.xy) - rad, abs(p.z - 0.5 * (z0 + z1)) - 0.5 * (z1 - z0));',
+    '  return min(max(d.x, d.y), 0.0) + length(max(d, 0.0));',
+    '}',
+    'float coffeeZ(vec2 xy){ return 0.24 + 0.05 * uRipple * sin(length(xy) * 26.0 - uTime * 14.0); }',
+    'float sdCup(vec3 q){',
+    '  vec3 p = q * uCupM;',
+    '  float wall = max(sdCyl(p, 0.48, -0.5, 0.5), -sdCyl(p, 0.42, -0.42, 0.7));',
+    '  float coffee = sdCyl(p, 0.43, -0.45, coffeeZ(p.xy)) * 0.7;',
+    '  vec3 h = p - vec3(0.50, 0.0, 0.0);',
+    '  float handle = max(length(vec2(length(h.xz) - 0.25, h.y)) - 0.06, 0.45 - length(p.xy));',
+    '  return min(min(wall, coffee), handle) - 0.015;',
+    '}',
+    'vec3 thrownShade(vec3 q, vec3 rd, vec3 L){',
+    '  vec2 e = vec2(0.002, 0.0);',
+    '  vec3 n = normalize(vec3(sdThrown(q + e.xyy) - sdThrown(q - e.xyy),',
+    '                          sdThrown(q + e.yxy) - sdThrown(q - e.yxy),',
+    '                          sdThrown(q + e.yyx) - sdThrown(q - e.yyx)));',
+    '  return doughShade((q * uThrowM) / uThrowS, n * uThrowM, rd * uThrowM, L * uThrowM,',
+    '                    vec3(1.0, 0.62, 0.32) * 0.55, 1.0) * 1.15;',
+    '}',
+    'vec3 cupShade(vec3 q, vec3 rd, vec3 L){',
+    '  vec2 e = vec2(0.002, 0.0);',
+    '  vec3 n = normalize(vec3(sdCup(q + e.xyy) - sdCup(q - e.xyy),',
+    '                          sdCup(q + e.yxy) - sdCup(q - e.yxy),',
+    '                          sdCup(q + e.yyx) - sdCup(q - e.yyx)));',
+    '  vec3 p = q * uCupM;',
+    '  float rad = length(p.xy);',
+    '  bool isCoffee = rad < 0.415 && p.z < 0.36;',
+    '  vec3 alb = vec3(0.80, 0.92, 0.95);',
+    '  alb = mix(alb, vec3(0.05, 0.42, 0.50), smoothstep(0.02, 0.0, abs(p.z) - 0.13) * step(0.45, rad));',
+    '  if (isCoffee) alb = vec3(0.17, 0.075, 0.03);',
+    '  float wrap = max((dot(n, L) + 0.5) / 1.5, 0.0);',
+    '  vec3 col = alb * (0.38 + 0.75 * wrap);',
+    '  float nh = max(dot(n, normalize(L - rd)), 0.0);',
+    '  return col + vec3(pow(nh, 60.0)) * (isCoffee ? 0.5 : 0.25);',
+    '}',
     '// ============================ ACES tonemap ============================',
     'vec3 acesApprox(vec3 x){',
     '  const float a = 2.51, b = 0.03, c = 2.43, d = 0.59, e = 0.14;',
@@ -408,6 +458,7 @@
     '  // build world ray dir from camera basis. world coords: x=right, y=up, z=+l(depth)',
     '  vec3 fwd, right, up;',
     '  cameraBasis(fwd, right, up);',
+    '  if (uGame > 0.5) { right = uGameCam[0]; up = uGameCam[1]; fwd = uGameCam[2]; }',
     '  float t = tan(uFov * 0.5);',
     '  vec3 d = normalize(fwd + uv.x * t * 2.0 * right + uv.y * t * 2.0 * up);',
     '',
@@ -440,6 +491,8 @@
     '  bool  escaped = false;',
     '  bool  hitDough = false;',
     '  vec3  doughCol = vec3(0.0);',
+    '  bool  hitGame = false;',
+    '  int   fine = 0;               // extra steps taken close to a game object',
     '',
     '  vec3  emission = vec3(0.0);   // volumetric exotic fog + wave shell',
     '  float windGlow = 0.0;         // photon pile-up: dφ accumulated near the throat',
@@ -449,13 +502,35 @@
     '  vec3 rimCol = vec3(1.0, 0.62, 0.32) * 0.55;   // warm ring light on the silhouette',
     '  float lMin = abs(uCamL);      // closest approach to the throat (for the skim haze)',
     '',
-    '  for (int i = 0; i < 256; i++) {',
-    '    if (i >= maxSteps) break;',
+    '  for (int i = 0; i < 320; i++) {',
+    '    if (i - fine >= maxSteps) break;',
     '    float r2 = l * l + r0 * r0;',
     '    float r  = sqrt(r2);',
     '    // adaptive step: dλ = h * r(l); clamp floor by r0 during collapse',
     '    float dlam = h * r;',
     '    if (r0 < 0.3) dlam = max(dlam, 0.02 * r0);',
+    '    // ---- throwing game: the geodesic march itself is the sphere-trace, so',
+    '    // every lensed copy of the cup is found by the ray that really sees it ----',
+    '    if (uGame > 0.5) {',
+    '      vec3 nR = cos(phi) * e1 + sin(phi) * e2;',
+    '      vec3 qT = offsetFrom(l, r, nR, uThrowL, uThrowN);',
+    '      vec3 qC = offsetFrom(l, r, nR, uCupL, uCupN);',
+    '      float dT = dot(qT, qT) < 9.0 ? sdThrown(qT) : 1e3;',
+    '      float dC = dot(qC, qC) < 16.0 ? sdCup(qC / CUP_S) * CUP_S : 1e3;',
+    '      float dG = min(dT, dC);',
+    '      if (dG < 0.006) {',
+    '        vec3 no = dT < dC ? uThrowN : uCupN;',
+    '        vec3 tR = -sin(phi) * e1 + cos(phi) * e2;',
+    '        vec3 rdG = normalize(p * no + (b / r) * (tR - dot(tR, no) * no));',
+    '        vec3 LG = normalize(vec3(0.45, 0.65, 0.62));',
+    '        if (uCamL < 0.0 || l > 0.0) LG = normalize(0.7 * uGameCam[1] + 0.4 * uGameCam[0] - 0.7 * uGameCam[2]);',
+    '        doughCol = dT < dC ? thrownShade(qT, rdG, LG) : cupShade(qC / CUP_S, rdG, LG);',
+    '        hitGame = true;',
+    '        break;',
+    '      }',
+    '      float cap = max(0.75 * dG, 0.012);',
+    '      if (cap < dlam) { dlam = cap; if (fine < 190) fine++; }',
+    '    }',
     '',
     '    // ---- volumetric accumulation BEFORE the step (honest visualizations) ----',
     '    // exotic fog: |ρ(r)| = r0^2 / (8π r^4). Scaled to a dim violet veil so the',
@@ -471,7 +546,7 @@
     '    float wvRaw = waveAt(l);',
     '    float wv = wvRaw * wvRaw;                 // sharpen: tail^2 ~ 0, peak preserved',
     '    wv = max(wv - 0.004, 0.0);                // clip numerical/tail floor',
-    '    emission += uWaveVis * wv * dlam * vec3(0.10, 0.85, 0.35) * 0.85;',
+    '    emission += uWaveVis * wv * dlam * vec3(0.10, 0.85, 0.35) * 0.12;',
     '',
     '    // photon pile-up glow: near-critical rays linger at small |l| winding the throat.',
     '    // dφ/dλ = b/r²; weight by proximity to the throat. The Einstein-ring halo is the',
@@ -490,7 +565,7 @@
     '    // sdTorusLocal orients the tube ring in the Lx-Ly plane with axis along Lz',
     '    // so a transverse slice shows the two sides of the glazed ring.',
     '    if (uDoughActive > 0.5 && !hitDough) {',
-    '      float dCatch = (DOUGH_R + DOUGH_r) + 0.6;',
+    '      float dCatch = (DOUGH_R + DOUGH_r) * uDoughLateral + 0.6;',
     '      if (abs(l - uDoughL) < dCatch + 0.8) {',
     '        // signed transverse offset of THIS geodesic point from the axis.',
     '        float trans = r * sin(phi);',
@@ -567,6 +642,7 @@
     '  vec3 dirE = normalize(p * uE + (sqrt(r2e) * dphidlE) * vE);',
     '  int which = (l > 0.0) ? 0 : 1;      // A if l>0, else B',
     '  float seed = (l > 0.0) ? uSeedA : uSeedB;',
+    '  if (uGame > 0.5) dirE = uGameSky * dirE;',
     '  float grid = graticule(dirE);',
     '',
     '  vec3 bg;',
@@ -591,6 +667,10 @@
     '  float skim = (which == 0 && escaped) ? exp(-(lMin * lMin) / (r0 * r0 * 0.9)) : 0.0;',
     '  ringColor += vec3(0.55, 0.22, 0.07) * skim * 0.22;',
     '',
+    '  // The halo is a drawn cue for where rays pile up, not light in the solution. Fade it as',
+    '  // the lens narrows, so a zoom shows the nested skies packed into the rim.',
+    '  ringColor *= pow(clamp(uFov / 1.2, 0.0, 1.0), 0.6);',
+    '',
     '  // composite emission (volumetric) over background',
     '  vec3 color = bg + emission + ringColor;',
     '',
@@ -605,6 +685,8 @@
     '    float nearFade = smoothstep(0.7, 1.9, camGap);   // 0 point-blank -> 1 away',
     '    color = mix(color, doughCol + emission * 0.3 + ringColor * 0.4, nearFade);',
     '  }',
+    '',
+    '  if (hitGame) color = doughCol + emission * 0.3;',
     '',
     '  // ---- lens: vignette, exposure, ACES tonemap, grade, dither ----',
     '  float vig = smoothstep(1.05, 0.25, length(uv * vec2(0.92, 1.08)));',
@@ -653,11 +735,9 @@
 
   // doughnut uniform cache
   var dough = { active: false, l: 0, vFrac: 0, radial: 1, lateral: 1 };
-  // Visual clamp bounds for the tidal deform pushed to the torus SDF (see the
-  // strain-clamp note in setUniforms). Keeps a recognizable stretch/squeeze;
-  // the survival HUD uses the unclamped physics numbers.
-  var DOUGH_STRAIN_MAX = 2.2;   // max radial stretch shown
-  var DOUGH_STRAIN_MIN = 0.45;  // min lateral squeeze shown
+  // Widest sideways stretch drawn. The throat is only r0 around, so a much wider
+  // ring would not fit on it; the HUD verdict uses the unclamped physics.
+  var DOUGH_STRAIN_MAX = 1.3;
 
   // wave field cache
   var waveLMin = -12, waveLMax = 12;
@@ -700,7 +780,9 @@
       'uRes', 'uR0', 'uCamL', 'uYaw', 'uPitch', 'uFov', 'uSteps', 'uTime',
       'uExoticVis', 'uWaveVis', 'uHTotal', 'uSeedA', 'uSeedB',
       'uWaveTex', 'uWaveLMin', 'uWaveLMax',
-      'uDoughActive', 'uDoughL', 'uDoughVFrac', 'uDoughRadial', 'uDoughLateral'
+      'uDoughActive', 'uDoughL', 'uDoughVFrac', 'uDoughRadial', 'uDoughLateral',
+      'uGame', 'uGameCam', 'uGameSky', 'uThrowL', 'uThrowN', 'uThrowM', 'uThrowS',
+      'uCupL', 'uCupN', 'uCupM', 'uRipple'
     ];
     uniforms = {};
     for (var i = 0; i < names.length; i++) {
@@ -920,20 +1002,31 @@
     var dVF = dd ? dd.vFrac : dough.vFrac;
     var dRad = dd && typeof dd.radialStrain === 'number' && dd.radialStrain > 0 ? dd.radialStrain : dough.radial;
     var dLat = dd && typeof dd.lateralStrain === 'number' && dd.lateralStrain > 0 ? dd.lateralStrain : dough.lateral;
-    // VISUAL-ONLY strain clamp. The honest tidal numbers (radial up to ~100x,
-    // lateral down to ~0.01x near a small throat / high vFrac) would shrink the
-    // glazed tube to a sub-pixel sliver and read as noise. Clamp the *render*
-    // deform to a recognizable stretch/squeeze so the doughnut still looks like a
-    // doughnut while it visibly deforms. The HUD survival verdict (tidal()/
-    // doughnutSurvival) uses the UNCLAMPED physics — this changes pixels, not the
-    // ledger. Pairs with the Lipschitz guard in sdTorus.
+    // Visual clamp only: the HUD survival verdict (tidal()/doughnutSurvival) uses
+    // the unclamped physics.
     var dRadVis = Math.min(Math.max(dRad || 1.0, 1.0), DOUGH_STRAIN_MAX);
-    var dLatVis = Math.min(Math.max(dLat || 1.0, DOUGH_STRAIN_MIN), 1.0);
+    var dLatVis = Math.min(Math.max(dLat || 1.0, 1.0), DOUGH_STRAIN_MAX);
     gl.uniform1f(uniforms.uDoughActive, dActive ? 1.0 : 0.0);
     gl.uniform1f(uniforms.uDoughL, dL || 0);
     gl.uniform1f(uniforms.uDoughVFrac, dVF || 0);
     gl.uniform1f(uniforms.uDoughRadial, dRadVis);
     gl.uniform1f(uniforms.uDoughLateral, dLatVis);
+
+    // throwing game
+    var gm = state && state.game;
+    gl.uniform1f(uniforms.uGame, gm ? 1.0 : 0.0);
+    if (gm) {
+      gl.uniformMatrix3fv(uniforms.uGameCam, false, [].concat(gm.cam[0], gm.cam[1], gm.cam[2]));
+      gl.uniformMatrix3fv(uniforms.uGameSky, false, [].concat(gm.sky[0], gm.sky[1], gm.sky[2]));
+      gl.uniform1f(uniforms.uThrowL, gm.throwL);
+      gl.uniform3fv(uniforms.uThrowN, gm.throwN);
+      gl.uniformMatrix3fv(uniforms.uThrowM, false, [].concat(gm.throwM[0], gm.throwM[1], gm.throwM[2]));
+      gl.uniform1f(uniforms.uThrowS, gm.throwS);
+      gl.uniform1f(uniforms.uCupL, gm.cupL);
+      gl.uniform3fv(uniforms.uCupN, gm.cupN);
+      gl.uniformMatrix3fv(uniforms.uCupM, false, [].concat(gm.cupM[0], gm.cupM[1], gm.cupM[2]));
+      gl.uniform1f(uniforms.uRipple, gm.ripple);
+    }
 
     // wave texture unit 0
     gl.activeTexture(gl.TEXTURE0);
@@ -1020,7 +1113,7 @@
       // b = rCam * sin(theta), p0 = cos(theta)*|d| with |d|=1 -> theta = atan2(e2len, p0)
       theta = Math.atan2(e2len, p0);
     }
-    return { theta: theta, b: b };
+    return { theta: theta, b: b, d: d };   // d: world direction, so a zoom can re-aim at it
   }
 
   // --------------------------------------------------- export (single global)
